@@ -1,7 +1,7 @@
-SeniorCitizen,Partner,Dependents,tenure,OnlineSecurity,OnlineBackup,DeviceProtection,TechSupport,StreamingTV,StreamingMovies,Contract,PaperlessBilling,PaymentMethod,MonthlyCharges
-0,No,No,1,No,No,No,No,No,Yes,Month-to-month,Yes,Electronic check,35.45
-1,No,No,2,No,No,No,No,No,No,Month-to-month,No,Electronic check,24.35
-0,Yes,No,4,Yes,No,No,No,No,No,Month-to-month,Yes,Electronic check,29.05
-0,Yes,No,62,No,No,No,Yes,Yes,No,Two year,Yes,Bank transfer (automatic),39
-0,No,No,28,No internet service,No internet service,No internet service,No internet service,No internet service,No internet service,One year,No,Credit card (automatic),18.25
-1,Yes,Yes,28,No,Yes,No,No,No,Yes,One year,Yes,Electronic check,39.1
+SeniorCitizen,Partner,Dependents,tenure,OnlineSecurity,Contract,PaperlessBilling,PaymentMethod,MonthlyCharges
+0,No,No,1,No,Month-to-month,Yes,Electronic check,35.45
+1,No,No,2,No,Month-to-month,No,Electronic check,24.35
+0,Yes,No,4,Yes,Month-to-month,Yes,Electronic check,29.05
+0,Yes,No,62,No,Two year,Yes,Bank transfer (automatic),39
+0,No,No,28,No internet service,One year,No,Credit card (automatic),18.25
+1,Yes,Yes,28,No,One year,Yes,Electronic check,39.1

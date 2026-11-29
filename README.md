@@ -1,47 +1,60 @@
-# ¿El cliente se va? — Predicción de churn con Streamlit
+# Telco · Centro de retención (Streamlit)
 
-App web que usa el modelo final del notebook *10_Validación_Cruzada_Class* (SVM con kernel
-RBF, balanceo SMOTENC y normalización) para predecir si un cliente se va (**Churn = Yes**) o
-se queda (**Churn = No**).
+App web con dos ventanas que se complementan:
+
+1. **Perfiles de clientes:** los 9 perfiles del clustering (K-Means) agrupados por prioridad
+   (Atender ya, Vigilar, Cuidar y crecer), con quiénes son y «la jugada» de retención de cada uno.
+2. **Predicción de fuga:** el modelo final del notebook *10_Validación_Cruzada_Class-2* (Random
+   Forest de 10 árboles con balanceo SMOTENC, con 9 variables) predice si un cliente se va (**Churn = Yes**) o
+   se queda (**Churn = No**), y le asigna su perfil y su jugada.
+
+## Cómo se asigna el perfil
+
+Los perfiles vienen del documento *Apéndice ColabNotebook Clustering - Perfilamiento Base
+Clientes Telco* (K-Means, 9 clústeres). Cada cliente se asigna al **centroide más cercano**
+publicado en ese documento, usando solo sus datos (no si se fue). Con la base completa, la
+antigüedad y la factura promedio de cada perfil coinciden con las del documento.
+Si se entrega el modelo K-Means del Colab, se puede reemplazar en `perfiles.py`.
 
 ## ¿Qué tan confiable es?
 
 Medidas de la validación cruzada (10 grupos) sobre los clientes que se van («Yes»):
 
-- **Cobertura (recall) 77 %:** de cada 10 clientes que realmente se van, el modelo detecta cerca de 8.
-- **Precisión 51 %:** de cada 10 clientes que el modelo marca como «se va», cerca de 5 se van
+- **Cobertura (recall) 61 %:** de cada 10 clientes que realmente se van, el modelo detecta cerca de 6.
+- **Precisión 61 %:** de cada 10 clientes que el modelo marca como «se va», cerca de 6 se van
   de verdad; los demás son falsas alarmas.
 
-En resumen: al modelo se le escapan pocos clientes que se van, pero también marca a varios que
-se iban a quedar. Sirve para decidir a quién contactar para retenerlo, sabiendo que cerca de la
-mitad de las alertas no eran necesarias. La app muestra estas medidas (las lee de `metricas.json`).
+En resumen: es un modelo equilibrado: acierta en 6 de cada 10 alertas y encuentra a 6 de cada 10
+clientes que se van. La app muestra estas medidas (las lee de `metricas.json`).
 
-Tiene dos formas de uso:
+La predicción tiene dos formas de uso:
 
 1. **Un cliente:** se llenan los datos en un formulario y se presiona *Predecir*.
-2. **Varios clientes:** se sube un archivo CSV y se descarga el resultado con la predicción
-   de cada cliente.
+2. **Varios clientes:** se sube un archivo CSV y se descarga el resultado con la predicción,
+   el perfil, la prioridad y la jugada de cada cliente.
 
 ## Archivos
 
 | Archivo | Para qué sirve |
 |---|---|
-| `app.py` | La interfaz (lo que se ve en Streamlit). |
-| `modelo.py` | Entrena el modelo, revisa los datos y hace las predicciones. |
+| `app.py` | La interfaz: las dos ventanas, con la identidad de Telco. |
+| `modelo.py` | Entrena el modelo de fuga, revisa los datos y hace las predicciones. |
+| `perfiles.py` | Los 9 perfiles: centroides, fichas, jugadas y asignación de cada cliente. |
+| `.streamlit/config.toml` | Colores de la app (tema Telco). |
 | `modelo-cla.pkl` | El modelo ya entrenado. |
 | `metricas.json` | Medidas de la validación cruzada (clase *Yes*); se muestran en la app. |
 | `plantilla_clientes.csv` | Ejemplo de archivo para subir (6 clientes). |
-| `telco_churn_limpia_final.csv` | Datos de entrenamiento. |
+| `telco_churn_limpia_final_depurada.csv` | Datos de entrenamiento (9 variables). |
 | `requirements.txt` | Librerías y versiones que necesita la app. |
 
 ## Formato del CSV
 
-Una fila por cliente con estas 14 columnas:
+Una fila por cliente con estas 9 columnas:
 
-`SeniorCitizen, Partner, Dependents, tenure, OnlineSecurity, OnlineBackup, DeviceProtection,
-TechSupport, StreamingTV, StreamingMovies, Contract, PaperlessBilling, PaymentMethod, MonthlyCharges`
+`SeniorCitizen, Partner, Dependents, tenure, OnlineSecurity, Contract, PaperlessBilling,
+PaymentMethod, MonthlyCharges`
 
-- Sirve el mismo formato de `telco_churn_limpia_final.csv` (con o sin comillas en los valores).
+- Sirve el mismo formato de `telco_churn_limpia_final_depurada.csv` (con o sin comillas en los valores).
 - Sirve separado por coma o por punto y coma (como lo guarda Excel en español), con coma decimal.
 - Si trae la columna `Churn`, se ignora.
 - Las filas con datos que no se pueden leer se muestran en una tabla y quedan como «Revisar datos».
@@ -58,7 +71,7 @@ Se abre en el navegador en http://localhost:8501
 ## Publicarla en Streamlit Community Cloud (gratis)
 
 1. Crear un repositorio en GitHub y subir **todos los archivos de esta carpeta**
-   (si aparece una carpeta `__pycache__`, no hace falta subirla).
+   incluida la carpeta `.streamlit` (si aparece una carpeta `__pycache__`, no hace falta subirla).
 2. Entrar a <https://share.streamlit.io> con la cuenta de GitHub.
 3. Clic en **Create app** → elegir el repositorio, la rama `main` y como archivo
    principal `app.py`.
@@ -67,7 +80,7 @@ Se abre en el navegador en http://localhost:8501
 
 ## Volver a entrenar el modelo
 
-Si cambian los datos, se reemplaza `telco_churn_limpia_final.csv` y se ejecuta:
+Si cambian los datos, se reemplaza `telco_churn_limpia_final_depurada.csv` y se ejecuta:
 
 ```bash
 python modelo.py

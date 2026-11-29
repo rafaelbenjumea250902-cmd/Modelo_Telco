@@ -1,8 +1,9 @@
 """
 Modelo de fuga de clientes (Churn) para la app de Streamlit.
 
-Usa el mismo pipeline elegido en el notebook «10_Validación_Cruzada_Class» (pipe_svm):
-    SMOTENC (balanceo) -> normalización + dummies -> SVM
+Usa el mismo pipeline elegido en el notebook «10_Validación_Cruzada_Class-2» (pipe_rf):
+    SMOTENC (balanceo) -> dummies -> Random Forest (10 árboles)
+con los datos depurados (9 variables).
 La clase positiva es "Yes": el cliente se va.
 
 Para volver a entrenar el modelo y guardar modelo-cla.pkl y metricas.json:
@@ -21,11 +22,11 @@ from imblearn.over_sampling import SMOTENC
 from imblearn.pipeline import Pipeline
 from sklearn.compose import ColumnTransformer
 from sklearn.exceptions import InconsistentVersionWarning
-from sklearn.preprocessing import MinMaxScaler, OneHotEncoder
-from sklearn.svm import SVC
+from sklearn.preprocessing import OneHotEncoder
+from sklearn.ensemble import RandomForestClassifier
 
 CARPETA = Path(__file__).resolve().parent
-RUTA_DATOS = CARPETA / "telco_churn_limpia_final.csv"
+RUTA_DATOS = CARPETA / "telco_churn_limpia_final_depurada.csv"
 RUTA_MODELO = CARPETA / "modelo-cla.pkl"
 RUTA_METRICAS = CARPETA / "metricas.json"
 
@@ -35,21 +36,13 @@ SEMILLA = 42
 
 NUMERICAS = ["tenure", "MonthlyCharges"]
 CATEGORICAS = [
-    "SeniorCitizen", "Partner", "Dependents", "OnlineSecurity",
-    "OnlineBackup", "DeviceProtection", "TechSupport",
-    "StreamingTV", "StreamingMovies", "Contract",
+    "SeniorCitizen", "Partner", "Dependents", "OnlineSecurity", "Contract",
     "PaperlessBilling", "PaymentMethod",
 ]
 # Columnas que debe traer cada cliente (mismo orden del archivo original, sin Churn)
 COLUMNAS = [
     "SeniorCitizen", "Partner", "Dependents", "tenure", "OnlineSecurity",
-    "OnlineBackup", "DeviceProtection", "TechSupport", "StreamingTV",
-    "StreamingMovies", "Contract", "PaperlessBilling", "PaymentMethod",
-    "MonthlyCharges",
-]
-SERVICIOS_INTERNET = [
-    "OnlineSecurity", "OnlineBackup", "DeviceProtection",
-    "TechSupport", "StreamingTV", "StreamingMovies",
+    "Contract", "PaperlessBilling", "PaymentMethod", "MonthlyCharges",
 ]
 
 # Rango de los datos de entrenamiento (fuera de él la predicción es menos confiable)
@@ -62,11 +55,6 @@ DESCRIPCION = {
     "Dependents": "¿Tiene personas a cargo?",
     "tenure": "Meses como cliente",
     "OnlineSecurity": "Seguridad en línea",
-    "OnlineBackup": "Copia de seguridad en línea",
-    "DeviceProtection": "Protección de dispositivos",
-    "TechSupport": "Soporte técnico",
-    "StreamingTV": "TV por streaming",
-    "StreamingMovies": "Películas por streaming",
     "Contract": "Tipo de contrato",
     "PaperlessBilling": "¿Factura electrónica?",
     "PaymentMethod": "Método de pago",
@@ -82,7 +70,7 @@ OPCIONES = {
     "Partner": SI_NO,
     "Dependents": SI_NO,
     "PaperlessBilling": SI_NO,
-    **{col: SERVICIO for col in SERVICIOS_INTERNET},
+    "OnlineSecurity": SERVICIO,
     "Contract": {"Mes a mes": "Month-to-month", "Un año": "One year", "Dos años": "Two year"},
     "PaymentMethod": {
         "Cheque electrónico": "Electronic check",
@@ -105,19 +93,20 @@ def cargar_datos(ruta=RUTA_DATOS):
 
 
 def crear_pipeline():
-    """Mismo pipeline pipe_svm del notebook, con semilla fija en el balanceo para que sea repetible."""
+    """Mismo pipeline pipe_rf del notebook, con semilla fija para que sea repetible."""
     smote = SMOTENC(k_neighbors=2, categorical_features=CATEGORICAS,
                     sampling_strategy=0.5, random_state=SEMILLA)
     dummies = OneHotEncoder(drop="if_binary", handle_unknown="ignore",
                             sparse_output=False).set_output(transform="pandas")
-    svm = SVC(kernel="rbf", C=2, class_weight="balanced")
+    bosque = RandomForestClassifier(n_estimators=10, max_samples=0.9, criterion="gini",
+                                    max_depth=50, min_samples_leaf=50, random_state=SEMILLA)
     return Pipeline([
         ("balanceo", smote),
         ("preprocesamiento", ColumnTransformer([
-            ("numericas", MinMaxScaler(), NUMERICAS),
+            ("numericas", "passthrough", NUMERICAS),
             ("categoricas", dummies, CATEGORICAS),
         ], verbose_feature_names_out=False)),
-        ("modelo", svm),
+        ("modelo", bosque),
     ])
 
 

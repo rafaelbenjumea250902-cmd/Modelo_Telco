@@ -1,21 +1,32 @@
 """
-App de Streamlit: ¿el cliente se va? (predicción de churn)
+Telco · Centro de retención
+App de Streamlit con dos ventanas:
+  1. Perfiles de clientes (9 perfiles del clustering, agrupados por prioridad)
+  2. Predicción de fuga (Random Forest), con el perfil y la jugada de cada cliente
 
 Para abrirla en el computador:
     streamlit run app.py
 """
 
+from html import escape
+
 import pandas as pd
 import streamlit as st
 
 import modelo as m
+import perfiles as pf
 
 st.set_page_config(
-    page_title="¿El cliente se va? | Predicción de churn",
-    page_icon=":material/person_remove:",
-    layout="centered",
+    page_title="Telco · Centro de retención",
+    page_icon=":material/cell_tower:",
+    layout="wide",
+    initial_sidebar_state="collapsed",
 )
 
+AZUL, CIAN, GRIS, TEXTO2 = "#10204A", "#00A3C4", "#5A6888", "#46557A"
+
+
+# ----------------------------------------------------------------- Datos base
 
 @st.cache_resource(show_spinner="Cargando el modelo…")
 def obtener_modelo():
@@ -23,229 +34,408 @@ def obtener_modelo():
 
 
 modelo, se_reentreno = obtener_modelo()
-metricas = m.cargar_metricas()
+metricas = m.cargar_metricas() or {}
 
 
-def coma(numero, decimales=2):
-    """Número con coma decimal (formato Colombia)."""
-    return f"{numero:.{decimales}f}".replace(".", ",")
+@st.cache_data(show_spinner=False)
+def resumen_base():
+    """Clientes de la base por perfil y fuga general (se calcula una sola vez)."""
+    base = pd.read_csv(m.RUTA_DATOS, dtype=str)
+    X, _ = m.preparar(base, modelo)
+    conteo = pd.Series(pf.asignar(X)).value_counts().to_dict()
+    return len(base), float((base[m.OBJETIVO] == "Yes").mean()), conteo
 
 
-def porcentaje(valor):
-    return f"{valor * 100:.0f} %"
+TOTAL, FUGA_GENERAL, CONTEO = resumen_base()
 
 
-def de_cada_10(valor):
-    return round(valor * 10)
+def miles(n):
+    return f"{int(n):,}".replace(",", ".")
 
 
-# ------------------------------------------------------------------ Encabezado
+def pct(x, d=0):
+    return f"{x * 100:.{d}f} %".replace(".", ",")
 
-st.title("¿El cliente se va?")
-st.write(
-    "Predice si un cliente abandona el servicio (**Churn = Yes**) o se queda "
-    "(**Churn = No**). Puedes revisar un cliente con el formulario o varios a la vez "
-    "con un archivo CSV."
-)
-if se_reentreno:
-    st.info(
-        "El archivo del modelo no se pudo abrir con esta versión de las librerías; "
-        "se volvió a entrenar con los datos originales."
-    )
 
-if metricas:
-    precision, cobertura = metricas["precision"], metricas["recall"]
-    with st.container(border=True):
-        st.markdown("##### ¿Qué tan confiable es el modelo?")
-        c1, c2 = st.columns(2)
-        c1.metric("Precisión", porcentaje(precision))
-        c2.metric("Cobertura (recall)", porcentaje(cobertura))
-        st.markdown(
-            f"- **Cobertura {porcentaje(cobertura)}:** de cada 10 clientes que realmente se van, "
-            f"el modelo detecta cerca de {de_cada_10(cobertura)}.\n"
-            f"- **Precisión {porcentaje(precision)}:** de cada 10 clientes que el modelo marca "
-            f"como «se va», cerca de {de_cada_10(precision)} se van de verdad; los demás son "
-            "falsas alarmas.\n\n"
-            "**En resumen:** al modelo se le escapan pocos clientes que se van, pero también "
-            "marca a varios que se iban a quedar. Sirve para decidir a quién contactar para "
-            f"retenerlo, sabiendo que cerca de {10 - de_cada_10(precision)} de cada 10 alertas "
-            "no eran necesarias."
+def html(texto):
+    st.markdown(texto, unsafe_allow_html=True)
+
+
+# ------------------------------------------------------------------- Estilos
+
+def estilos():
+    reglas = []
+    for pid, f in pf.FICHAS.items():
+        g = pf.GRUPOS[f["grupo"]]
+        reglas.append(
+            f".st-key-perfil_{pid} button{{border-color:#E1E6EE}}"
+            f".st-key-perfil_{pid} button[kind='primary']{{background:#fff;color:{AZUL};"
+            f"border:2px solid {g['linea']};box-shadow:0 4px 14px rgba(16,32,74,.10)}}"
+            f".st-key-perfil_{pid} button:hover{{border-color:{g['linea']};color:{AZUL}}}"
         )
-        st.caption("Medidas de la validación cruzada (10 grupos) sobre los clientes que se van («Yes»).")
+    html(f"""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap');
+html, body, .stApp, .stMarkdown, button, input, select, textarea {{ font-family: Inter, system-ui, sans-serif; }}
+[data-testid="stHeader"], [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], footer {{ display: none !important; }}
+.block-container {{ padding: 0 40px 16px !important; max-width: 100% !important; }}
+[data-testid="stMainBlockContainer"] {{ padding-top: 0 !important; }}
+.t-titulo {{ font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 800; letter-spacing: -.02em; color: {AZUL}; margin: 0; }}
+.t-sobre {{ font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }}
+/* Barra de marca */
+.st-key-barra {{ background: {AZUL}; margin: 0 -40px 22px; padding: 0 40px; min-height: 64px; width: calc(100% + 80px) !important; max-width: none !important; box-sizing: border-box; }}
+.st-key-barra [data-testid="stHorizontalBlock"] {{ min-height: 64px; align-items: center; }}
+.st-key-nav_on a, .st-key-nav_off a {{ background: transparent !important; border-radius: 0; padding: 18px 6px 15px !important; }}
+.st-key-nav_on a {{ border-bottom: 3px solid {CIAN}; }}
+.st-key-nav_on a p {{ color: #fff !important; font-weight: 600; font-size: 15px; }}
+.st-key-nav_off a {{ border-bottom: 3px solid transparent; }}
+.st-key-nav_off a p {{ color: #B9C6E4 !important; font-size: 15px; }}
+.st-key-nav_off a:hover p {{ color: #fff !important; }}
+/* Botones de perfil */
+[class*="st-key-perfil_"] button {{ justify-content: flex-start; text-align: left; min-height: 96px; border-radius: 14px; background: #fff; padding: 14px 20px; margin-bottom: 4px; }}
+[class*="st-key-perfil_"] button p {{ font-size: 17px; line-height: 1.45; text-align: left; margin: 0; }}
+{''.join(reglas)}
+/* Pestañas tipo píldora */
+.stTabs [data-baseweb="tab-list"] {{ gap: 8px; }}
+.stTabs [data-baseweb="tab"] {{ border: 1px solid #C9D1DE; border-radius: 999px; padding: 8px 20px; background: #fff; height: auto; }}
+.stTabs [data-baseweb="tab"][aria-selected="true"] {{ background: {AZUL}; border-color: {AZUL}; }}
+.stTabs [data-baseweb="tab"][aria-selected="true"] p {{ color: #fff; }}
+.stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] {{ display: none; }}
+/* Tarjetas blancas */
+.st-key-tarjeta_form, .st-key-tarjeta_csv, .st-key-tarjeta_tabla {{ background: #fff; border-radius: 16px; }}
+[data-testid="stRadio"] label p {{ font-size: 15px; }}
+</style>
+""")
 
-with st.sidebar:
-    st.header("Sobre el modelo")
-    st.write(
-        "SVM (máquina de vectores de soporte) con balanceo SMOTENC y normalización, "
-        "el modelo elegido en el notebook de validación cruzada. "
-        "**«Yes» significa que el cliente se va.**"
+
+# --------------------------------------------------------------- Componentes
+
+def barra(activa):
+    with st.container(key="barra"):
+        c1, c2, c3, c4 = st.columns([2.4, 1.15, 1.15, 3.3], vertical_alignment="center")
+        with c1:
+            html(f"""
+<div style="display:flex;align-items:center;gap:12px;height:64px">
+  <svg width="34" height="34" viewBox="0 0 34 34" role="img" aria-label="Logo Telco"><circle cx="17" cy="17" r="17" fill="{CIAN}"/><path d="M7 19c3-5 6-5 10 0s7 5 10 0" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M7 13c3-5 6-5 10 0s7 5 10 0" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="2.6" stroke-linecap="round"/></svg>
+  <span style="font-family:'Plus Jakarta Sans',sans-serif;font-size:22px;font-weight:800;color:#fff;letter-spacing:-.02em">telco</span>
+  <span style="font-size:13px;color:#9FB0D6;padding-left:12px;border-left:1px solid #2E3E6E">Centro de retención</span>
+</div>""")
+        with c2:
+            with st.container(key="nav_on" if activa == "perfiles" else "nav_off"):
+                st.page_link(PAGINA_PERFILES, label="Perfiles de clientes")
+        with c3:
+            with st.container(key="nav_on" if activa == "prediccion" else "nav_off"):
+                st.page_link(PAGINA_PREDICCION, label="Predicción de fuga")
+        with c4:
+            html(f'<div style="text-align:right;font-size:13px;color:#9FB0D6">{miles(TOTAL)} clientes · '
+                 'Desarrollado por RETA.IA</div>')
+    if se_reentreno:
+        st.info("El archivo del modelo no se pudo abrir con esta versión de las librerías; "
+                "se volvió a entrenar con los datos originales.")
+
+
+def encabezado(titulo, subtitulo, cifras):
+    bloques = "".join(
+        f'<div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;color:{GRIS}">{escape(k)}</span>'
+        f'<strong style="font-family:\'Plus Jakarta Sans\',sans-serif;font-size:32px;color:{AZUL}">{escape(v)}</strong>'
+        + (f'<span style="font-size:12px;color:{GRIS}">{escape(n)}</span>' if n else "") + "</div>"
+        for k, v, n in cifras)
+    html(f"""
+<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:32px;margin-bottom:24px">
+  <div style="display:flex;flex-direction:column;gap:6px">
+    <h1 class="t-titulo" style="font-size:40px;padding:0">{escape(titulo)}</h1>
+    <p style="margin:0;font-size:18px;color:{TEXTO2}">{escape(subtitulo)}</p>
+  </div>
+  <div style="display:flex;gap:40px;align-items:flex-end">{bloques}</div>
+</div>""")
+
+
+def jugada_html(f, compacta=False, grande=False):
+    t = 13 if compacta else (16 if grande else 14)
+    tit, mis, pad = (26, 18, "26px 28px") if grande else (21, 15, "20px 22px")
+    cajas = "".join(
+        f'<div style="background:#1B2E63;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:4px">'
+        f'<span style="font-size:12px;font-weight:600;color:#7FD6E8">{k}</span>'
+        f'<span style="font-size:{t}px;line-height:1.4;color:#fff">{escape(v)}</span></div>'
+        for k, v in [("Cuándo", f["cuando"]), ("Qué ofrecer", f["oferta"]), ("A cambio de", f["cambio"])])
+    return f"""
+<div style="background:{AZUL};border-radius:14px;padding:{pad};display:flex;flex-direction:column;gap:14px">
+  <div style="display:flex;align-items:center;gap:12px">
+    <span style="width:40px;height:40px;border-radius:12px;background:{CIAN};display:flex;align-items:center;justify-content:center;flex:none">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="{AZUL}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l6-6"/><path d="M14 4l6 6-8 8-6-6z"/><path d="M17 7l2-2"/></svg>
+    </span>
+    <div style="display:flex;flex-direction:column;gap:2px">
+      <span class="t-sobre" style="color:#7FD6E8">La jugada</span>
+      <strong style="font-family:'Plus Jakarta Sans',sans-serif;font-size:{tit}px;font-weight:800;color:#fff">{escape(f["jugada"])}</strong>
+    </div>
+  </div>
+  <p style="margin:0;font-size:{mis}px;line-height:1.5;color:#E4EAF7;font-style:italic">“{escape(f["mision"])}”</p>
+  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">{cajas}</div>
+</div>"""
+
+
+def detalle_perfil_html(pid):
+    f = pf.ficha(pid)
+    g = f["grupo_info"]
+    datos = "".join(
+        f'<div style="background:#F5F7FA;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:4px">'
+        f'<span style="font-size:12px;color:{GRIS}">{escape(k)}</span><strong style="font-size:16px;line-height:1.3;color:{AZUL}">{escape(v)}</strong></div>'
+        for k, v in f["datos"])
+    n = CONTEO.get(pid, 0)
+    return f"""
+<div style="background:#fff;border:1px solid #E1E6EE;border-radius:16px;padding:30px 32px;display:flex;flex-direction:column;gap:22px">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <span style="font-size:13px;font-weight:600;color:{GRIS}">{f["cluster"]} · {miles(n)} clientes ({pct(n / TOTAL, 1)})</span>
+    <span style="font-size:13px;font-weight:600;padding:4px 12px;border-radius:999px;background:{g["bg"]};color:{g["fg"]}">{g["titulo"]}</span>
+  </div>
+  <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:16px">
+    <h2 class="t-titulo" style="font-size:34px;line-height:1.2;padding:0">{escape(f["nombre"])}</h2>
+    <div style="display:flex;flex-direction:column;align-items:flex-end;flex:none">
+      <strong style="font-family:'Plus Jakarta Sans',sans-serif;font-size:48px;line-height:1;color:{g["fg"]}">{f["fuga"]} %</strong>
+      <span style="font-size:13px;color:{TEXTO2}">se va</span>
+    </div>
+  </div>
+  <p style="margin:0;font-size:18px;line-height:1.55;color:#26345C">{escape(f["quienes"])}</p>
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">{datos}</div>
+  {jugada_html(f, grande=True)}
+</div>"""
+
+
+# ------------------------------------------------------------ Ventana 1
+
+def pagina_perfiles():
+    estilos()
+    barra("perfiles")
+    encabezado(
+        "Perfiles de clientes",
+        "9 perfiles agrupados por prioridad. Elija uno para ver quiénes son y cómo retenerlos.",
+        [("Clientes", miles(TOTAL), ""), ("Fuga general", pct(FUGA_GENERAL, 1), ""), ("Perfiles", "9", "")],
     )
-    if metricas:
-        clientes = f"{metricas['clientes_entrenamiento']:,}".replace(",", ".")
-        st.write(f"Se entrenó con {clientes} clientes.")
+    sel = st.session_state.setdefault("perfil_sel", 4)
+    columnas = st.columns([1, 1, 1, 1.75], gap="medium")
+    for col, clave in zip(columnas[:3], ["ya", "vigilar", "cuidar"]):
+        g = pf.GRUPOS[clave]
+        ids = sorted([p for p, f in pf.FICHAS.items() if f["grupo"] == clave], key=lambda p: -pf.FICHAS[p]["fuga"])
+        with col:
+            html(f"""
+<div style="display:flex;flex-direction:column;gap:4px;padding-bottom:12px;border-bottom:3px solid {g["linea"]};margin-bottom:10px">
+  <span class="t-sobre" style="color:{g["fg"]}">Prioridad {g["orden"]}</span>
+  <h2 class="t-titulo" style="font-size:26px;padding:0">{g["titulo"]}</h2>
+  <span style="font-size:15px;color:{GRIS}">{g["rango"]}</span>
+</div>""")
+            for pid in ids:
+                f = pf.FICHAS[pid]
+                etiqueta = f"**{f['nombre']}**  \n{f['fuga']} % se va · {f['jugada']}"
+                if st.button(etiqueta, key=f"perfil_{pid}", type="primary" if pid == sel else "secondary",
+                             width="stretch", help=f"Clúster {pid} · {f['jugada']}"):
+                    st.session_state.perfil_sel = pid
+                    st.rerun()
+    with columnas[3]:
+        html(detalle_perfil_html(sel))
 
 
-tab_uno, tab_varios = st.tabs(["Un cliente", "Varios clientes (CSV)"])
+# ------------------------------------------------------------ Ventana 2
 
-# ------------------------------------------------------------ Un cliente
+def resultado_html(prediccion, datos):
+    se_va = prediccion == m.CLASE_POSITIVA
+    precision, cobertura = metricas.get("precision"), metricas.get("recall")
+    if se_va:
+        cab_bg, cab_fg, titulo = "#FCE9DC", "#9A3A06", "Probablemente se va"
+        nota = f"De cada 10 alertas así, cerca de {round(precision * 10)} se cumplen." if precision else ""
+    else:
+        cab_bg, cab_fg, titulo = "#E2F4F8", "#006A82", "Probablemente se queda"
+        nota = (f"Al modelo se le escapan cerca de {10 - round(cobertura * 10)} de cada 10 clientes que se van."
+                if cobertura else "")
+    valores = []
+    orden = ["SeniorCitizen", "Partner", "Dependents", "PaperlessBilling", "tenure", "MonthlyCharges",
+             "Contract", "PaymentMethod", "OnlineSecurity"]
+    for col in orden:
+        v = datos[col]
+        if col == "tenure":
+            v = f"{int(v)} meses"
+        elif col == "MonthlyCharges":
+            v = f"${v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        valores.append((m.DESCRIPCION[col].strip("¿?"), str(v)))
+    tarjetas = "".join(
+        f'<div style="background:#F5F7FA;border-radius:10px;padding:10px 14px;display:flex;flex-direction:column;gap:3px">'
+        f'<span style="font-size:12px;color:{GRIS}">{escape(k)}</span>'
+        f'<strong style="font-size:15px;line-height:1.3;color:{AZUL}">{escape(v)}</strong></div>'
+        for k, v in valores)
+    return f"""
+<div style="background:#fff;border:1px solid #E1E6EE;border-radius:16px;overflow:hidden">
+  <div style="background:{cab_bg};padding:24px 26px;display:flex;flex-direction:column;gap:6px">
+    <span class="t-sobre" style="color:{cab_fg}">Resultado</span>
+    <strong style="font-family:'Plus Jakarta Sans',sans-serif;font-size:34px;font-weight:800;color:{cab_fg}">{titulo}</strong>
+    <span style="font-size:15px;color:{cab_fg}">{nota}</span>
+  </div>
+  <div style="padding:22px 26px;display:flex;flex-direction:column;gap:14px">
+    <span class="t-sobre" style="color:{GRIS}">Datos del cliente</span>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">{tarjetas}</div>
+  </div>
+</div>"""
 
-with tab_uno:
-    st.write("Llena los datos del cliente y presiona **Predecir**.")
+
+def formulario():
     datos = {}
-
-    col1, col2 = st.columns(2, gap="large")
-    with col1:
-        for col in ["SeniorCitizen", "Partner", "Dependents", "PaperlessBilling"]:
-            datos[col] = st.radio(m.DESCRIPCION[col], list(m.SI_NO), horizontal=True, key=f"f_{col}")
-    with col2:
-        datos["tenure"] = st.number_input(
-            m.DESCRIPCION["tenure"], min_value=0, max_value=120, value=12, step=1, key="f_tenure"
-        )
-        datos["MonthlyCharges"] = st.number_input(
-            m.DESCRIPCION["MonthlyCharges"], min_value=0.0, max_value=500.0, value=70.0,
-            step=1.0, format="%.2f", key="f_MonthlyCharges",
-        )
-        datos["Contract"] = st.selectbox(
-            m.DESCRIPCION["Contract"], list(m.OPCIONES["Contract"]), key="f_Contract"
-        )
-        datos["PaymentMethod"] = st.selectbox(
-            m.DESCRIPCION["PaymentMethod"], list(m.OPCIONES["PaymentMethod"]), key="f_PaymentMethod"
-        )
-
-    st.markdown("##### Servicios de internet")
-    tiene_internet = st.toggle("Tiene servicio de internet", value=True, key="f_internet")
-    columnas = st.columns(3)
-    for k, col in enumerate(m.SERVICIOS_INTERNET):
-        with columnas[k % 3]:
-            if tiene_internet:
+    with st.container(border=True, key="tarjeta_form"):
+        st.write("Llena los datos del cliente y presiona **Predecir**.")
+        c1, c2 = st.columns(2, gap="large")
+        with c1:
+            for col in ["SeniorCitizen", "Partner", "Dependents", "PaperlessBilling"]:
                 datos[col] = st.radio(m.DESCRIPCION[col], list(m.SI_NO), horizontal=True, key=f"f_{col}")
-            else:
-                st.radio(m.DESCRIPCION[col], ["Sin servicio"], disabled=True, key=f"f_{col}_sin")
-                datos[col] = "Sin servicio de internet"
+            datos["OnlineSecurity"] = st.radio(m.DESCRIPCION["OnlineSecurity"], list(m.SERVICIO),
+                                               horizontal=True, key="f_OnlineSecurity")
+        with c2:
+            datos["tenure"] = st.number_input(m.DESCRIPCION["tenure"], 0, 120, 12, 1, key="f_tenure")
+            datos["MonthlyCharges"] = st.number_input(m.DESCRIPCION["MonthlyCharges"], 0.0, 500.0, 70.0, 1.0,
+                                                      format="%.2f", key="f_MonthlyCharges")
+            datos["Contract"] = st.selectbox(m.DESCRIPCION["Contract"], list(m.OPCIONES["Contract"]), key="f_Contract")
+            datos["PaymentMethod"] = st.selectbox(m.DESCRIPCION["PaymentMethod"], list(m.OPCIONES["PaymentMethod"]),
+                                                  key="f_PaymentMethod")
+        avisos = []
+        for col in m.NUMERICAS:
+            minimo, maximo = m.RANGOS[col]
+            if not minimo <= datos[col] <= maximo:
+                avisos.append(f"{m.DESCRIPCION[col]} está fuera del rango de los datos de entrenamiento "
+                              f"({minimo} a {maximo}); la predicción puede ser menos confiable.")
+        for a in avisos:
+            st.caption(f":orange[{a}]")
+        clic = st.button("Predecir", type="primary", width="stretch", icon=":material/query_stats:")
+    return datos, clic
 
-    for col in m.NUMERICAS:
-        minimo, maximo = m.RANGOS[col]
-        d = 0 if col == "tenure" else 2
-        if not minimo <= datos[col] <= maximo:
-            st.warning(
-                f"{m.DESCRIPCION[col]}: {coma(datos[col], d)} está fuera del rango de los datos "
-                f"con que se entrenó el modelo ({coma(minimo, d)} a {coma(maximo, d)}). "
-                "La predicción puede ser menos confiable."
-            )
 
-    if st.button("Predecir", type="primary", width="stretch", icon=":material/query_stats:"):
-        X, _ = m.preparar(pd.DataFrame([datos]), modelo)
-        prediccion = m.predecir(modelo, X)[0]
-        if prediccion == m.CLASE_POSITIVA:
-            st.error("**El cliente probablemente se va** (Churn = Yes)", icon=":material/logout:")
-            if metricas:
-                st.caption(
-                    f"De cada 10 clientes que el modelo marca así, cerca de {de_cada_10(precision)} "
-                    f"se van de verdad (precisión {porcentaje(precision)})."
-                )
-        else:
-            st.success("**El cliente probablemente se queda** (Churn = No)", icon=":material/how_to_reg:")
-            if metricas:
-                st.caption(
-                    f"Al modelo se le escapan cerca de {10 - de_cada_10(cobertura)} de cada 10 "
-                    f"clientes que se van (cobertura {porcentaje(cobertura)})."
-                )
+def resultados_csv(archivo):
+    try:
+        tabla, separador = m.leer_csv(archivo.getvalue())
+    except Exception:
+        st.error("No se pudo leer el archivo. Revisa que sea un CSV.")
+        return
+    if tabla.empty:
+        st.error("El archivo no tiene clientes.")
+        return
+    try:
+        X, errores = m.preparar(tabla, modelo)
+    except ValueError as error:
+        st.error(str(error))
+        return
 
-# ------------------------------------------------------ Varios clientes (CSV)
-
-with tab_varios:
-    st.write(
-        "Sube un archivo CSV con **una fila por cliente**. Si no sabes cómo armarlo, "
-        "descarga la plantilla, llénala y súbela."
-    )
-    st.download_button(
-        "Descargar plantilla CSV",
-        data=(m.CARPETA / "plantilla_clientes.csv").read_bytes(),
-        file_name="plantilla_clientes.csv",
-        mime="text/csv",
-        icon=":material/download:",
-        on_click="ignore",
-    )
-
-    with st.expander("Columnas y valores que debe tener el archivo"):
-        permitidos = m.valores_permitidos(modelo)
-        filas = []
-        for col in m.COLUMNAS:
-            if col in m.NUMERICAS:
-                minimo, maximo = m.RANGOS[col]
-                d = 0 if col == "tenure" else 2
-                valores = f"Número (en los datos va de {coma(minimo, d)} a {coma(maximo, d)})"
-            elif col == "SeniorCitizen":
-                valores = "0 = No, 1 = Sí"
-            else:
-                valores = ", ".join(permitidos[col])
-            filas.append((col, m.DESCRIPCION[col], valores))
-        st.dataframe(
-            pd.DataFrame(filas, columns=["Columna", "Qué es", "Valores"]),
-            hide_index=True, width="stretch",
-        )
-        st.caption(
-            "Se aceptan archivos separados por coma o por punto y coma, y valores con o sin "
-            "comillas. Si el archivo trae la columna Churn, no se usa para predecir."
-        )
-
-    archivo = st.file_uploader("Archivo CSV", type="csv")
-
-    if archivo is not None:
-        try:
-            tabla, separador = m.leer_csv(archivo.getvalue())
-        except Exception:
-            tabla = None
-            st.error("No se pudo leer el archivo. Revisa que sea un CSV.")
-
-        if tabla is not None and tabla.empty:
-            st.error("El archivo no tiene clientes.")
-        elif tabla is not None:
-            try:
-                X, errores = m.preparar(tabla, modelo)
-            except ValueError as error:
-                X, errores = None, None
-                st.error(str(error))
-
-            if errores is not None and len(errores):
-                st.warning(
-                    f"{errores['Fila'].nunique()} cliente(s) tienen datos que no se pudieron "
-                    "leer y quedaron sin predicción:"
-                )
-                st.dataframe(errores, hide_index=True, width="stretch")
-
-            if X is not None and len(X):
-                prediccion = m.predecir(modelo, X)
-                resultado = tabla.copy()
-                resultado.insert(0, "Churn_predicho", pd.Series(prediccion, index=X.index))
-                resultado["Churn_predicho"] = resultado["Churn_predicho"].fillna("Revisar datos")
-
-                se_van = int((prediccion == m.CLASE_POSITIVA).sum())
-                c1, c2, c3 = st.columns(3)
-                c1.metric("Clientes analizados", len(X))
-                c2.metric("Se van (Yes)", f"{se_van} ({porcentaje(se_van / len(X))})")
-                c3.metric("Se quedan (No)", len(X) - se_van)
-                if metricas and se_van:
-                    st.caption(
-                        f"Por la precisión del modelo ({porcentaje(precision)}), de los {se_van} "
-                        f"marcados como «se va» se esperaría que cerca de {round(se_van * precision)} "
-                        "se vayan de verdad."
-                    )
-
-                st.dataframe(
-                    resultado,
-                    hide_index=True,
-                    width="stretch",
-                    column_config={"Churn_predicho": st.column_config.TextColumn("Churn predicho")},
-                )
-
-                # Se descarga con el mismo separador del archivo subido (Excel en español usa ;)
-                st.download_button(
-                    "Descargar resultados (CSV)",
+    izq, der = st.columns([1, 2.4], gap="large")
+    if len(X):
+        prediccion = m.predecir(modelo, X)
+        perfil = pf.asignar(X)
+        fichas = [pf.ficha(p) for p in perfil]
+        resultado = tabla.copy()
+        nuevas = pd.DataFrame({
+            "Churn_predicho": prediccion,
+            "Perfil": [f["nombre"] for f in fichas],
+            "Cluster": [f["perfil"] for f in fichas],
+            "Prioridad": [f["grupo_info"]["titulo"] for f in fichas],
+            "Jugada": [f["jugada"] for f in fichas],
+        }, index=X.index)
+        resultado = pd.concat([nuevas, resultado], axis=1)
+        resultado["Churn_predicho"] = resultado["Churn_predicho"].fillna("Revisar datos")
+        resultado[["Perfil", "Prioridad", "Jugada"]] = resultado[["Perfil", "Prioridad", "Jugada"]].fillna("")
+        se_van = int((prediccion == m.CLASE_POSITIVA).sum())
+        por_grupo = pd.Series([f["grupo"] for f, p in zip(fichas, prediccion) if p == m.CLASE_POSITIVA]).value_counts()
+        filas = "".join(
+            f'<div style="display:flex;justify-content:space-between;align-items:center;font-size:15px;color:{AZUL}">'
+            f'<span style="display:flex;align-items:center;gap:10px"><span style="width:12px;height:12px;border-radius:3px;background:{g["linea"]}"></span>{g["titulo"]}</span>'
+            f'<strong>{int(por_grupo.get(k, 0))}</strong></div>'
+            for k, g in pf.GRUPOS.items())
+        precision = metricas.get("precision")
+        esperado = (f'<span style="font-size:14px;color:{TEXTO2}">Por la precisión del modelo, se esperaría que cerca de '
+                    f'{round(se_van * precision)} {"se vaya" if round(se_van * precision) == 1 else "se vayan"} de verdad.</span>') if precision and se_van else ""
+        with izq:
+            html(f"""
+<div style="background:#fff;border:1px solid #E1E6EE;border-radius:16px;padding:22px 24px;display:flex;flex-direction:column;gap:16px">
+  <div style="display:flex;flex-direction:column;gap:4px">
+    <span style="font-size:13px;color:{GRIS}">De {miles(len(X))} clientes analizados</span>
+    <strong style="font-family:'Plus Jakarta Sans',sans-serif;font-size:38px;font-weight:800;color:#9A3A06">{miles(se_van)} se van</strong>
+    {esperado}
+  </div>
+  <div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid #E1E6EE;padding-top:16px">
+    <span class="t-sobre" style="color:{GRIS}">Los que se van, por prioridad</span>
+    {filas}
+  </div>
+</div>""")
+        with der:
+            with st.container(border=True, key="tarjeta_tabla"):
+                t1, t2 = st.columns([2, 1], vertical_alignment="center")
+                t1.markdown("#### Resultado por cliente")
+                t2.download_button(
+                    "Descargar resultados",
                     data=resultado.to_csv(index=False, sep=separador).encode("utf-8-sig"),
-                    file_name="resultados_churn.csv",
-                    mime="text/csv",
-                    type="primary",
-                    icon=":material/download:",
-                    on_click="ignore",
+                    file_name="resultados_churn.csv", mime="text/csv", type="primary",
+                    icon=":material/download:", on_click="ignore", width="stretch",
                 )
+                st.dataframe(
+                    resultado, hide_index=True, width="stretch", height=360,
+                    column_config={
+                        "Churn_predicho": st.column_config.TextColumn("Predicción"),
+                        "Cluster": st.column_config.NumberColumn("Clúster", format="%d"),
+                    },
+                )
+    if len(errores):
+        with izq:
+            st.warning(f"{errores['Fila'].nunique()} cliente(s) con datos que no se pudieron leer:")
+            st.dataframe(errores, hide_index=True, width="stretch", height=140)
+
+
+def pagina_prediccion():
+    estilos()
+    barra("prediccion")
+    cifras = []
+    if metricas:
+        cifras = [("Detecta", f"{round(metricas['recall'] * 10)} de 10", f"que se van ({pct(metricas['recall'])})"),
+                  ("Acierta", f"{round(metricas['precision'] * 10)} de 10", f"alertas ({pct(metricas['precision'])})")]
+    encabezado("Predicción de fuga",
+               "Sepa qué clientes probablemente se van, uno por uno o con un archivo.", cifras)
+
+    uno, varios = st.tabs(["Un cliente", "Varios clientes (CSV)"])
+    with uno:
+        izq, der = st.columns([1.55, 1], gap="large")
+        with izq:
+            datos, clic = formulario()
+        with der:
+            if clic:
+                X, _ = m.preparar(pd.DataFrame([datos]), modelo)
+                html(resultado_html(m.predecir(modelo, X)[0], datos))
+            else:
+                html(f"""
+<div style="background:#fff;border:2px dashed #C9D1DE;border-radius:16px;padding:40px 32px;display:flex;flex-direction:column;gap:10px;align-items:flex-start">
+  <span class="t-sobre" style="color:{GRIS}">Resultado</span>
+  <strong style="font-family:'Plus Jakarta Sans',sans-serif;font-size:24px;color:{AZUL}">Aquí verá si el cliente probablemente se va o se queda.</strong>
+  <span style="font-size:15px;color:{TEXTO2}">Llene los datos y presione Predecir.</span>
+</div>""")
+
+    with varios:
+        with st.container(border=True, key="tarjeta_csv"):
+            c1, c2, c3 = st.columns([2.2, 1, 1], vertical_alignment="center")
+            with c1:
+                archivo = st.file_uploader("Archivo CSV con una fila por cliente", type="csv")
+            with c2:
+                st.download_button("Descargar plantilla", data=(m.CARPETA / "plantilla_clientes.csv").read_bytes(),
+                                   file_name="plantilla_clientes.csv", mime="text/csv",
+                                   icon=":material/download:", on_click="ignore", width="stretch")
+            with c3:
+                with st.popover("Formato del archivo", icon=":material/help:", width="stretch"):
+                    permitidos = m.valores_permitidos(modelo)
+                    filas = []
+                    for col in m.COLUMNAS:
+                        if col in m.NUMERICAS:
+                            valores = "Número"
+                        elif col == "SeniorCitizen":
+                            valores = "0 = No, 1 = Sí"
+                        else:
+                            valores = ", ".join(permitidos[col])
+                        filas.append((col, m.DESCRIPCION[col], valores))
+                    st.dataframe(pd.DataFrame(filas, columns=["Columna", "Qué es", "Valores"]), hide_index=True)
+                    st.caption("Separado por coma o punto y coma; valores con o sin comillas. "
+                               "Si trae la columna Churn, no se usa para predecir.")
+        if archivo is not None:
+            resultados_csv(archivo)
+
+
+PAGINA_PERFILES = st.Page(pagina_perfiles, title="Perfiles de clientes", url_path="perfiles", default=True)
+PAGINA_PREDICCION = st.Page(pagina_prediccion, title="Predicción de fuga", url_path="prediccion")
+st.navigation([PAGINA_PERFILES, PAGINA_PREDICCION], position="hidden").run()
