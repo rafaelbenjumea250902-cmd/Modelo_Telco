@@ -10,11 +10,16 @@ App web con dos ventanas que se complementan:
 
 ## Cómo se asigna el perfil
 
-Los perfiles vienen del documento *Apéndice ColabNotebook Clustering - Perfilamiento Base
-Clientes Telco* (K-Means, 9 clústeres). Cada cliente se asigna al **centroide más cercano**
-publicado en ese documento, usando solo sus datos (no si se fue). Con la base completa, la
-antigüedad y la factura promedio de cada perfil coinciden con las del documento.
-Si se entrega el modelo K-Means del Colab, se puede reemplazar en `perfiles.py`.
+Se usa el modelo K-Means del notebook *13_Clustering_Clientes_Telco_RafaelB_MauricioR*
+(9 clústeres, 800 iteraciones), con su misma preparación: normalización MinMax de `tenure` y
+`MonthlyCharges` y dummies de las variables categóricas, incluida `Churn`.
+
+- El notebook no fijó la semilla. Con `random_state=1862` se reproduce su resultado: los
+  centroides coinciden con su tabla (2 de 153 valores difieren en 0,1) y la inercia es
+  11.764,65 frente a 11.764,70. Las tasas de fuga por perfil coinciden con el documento.
+- Para un cliente nuevo no se sabe si se fue, así que en `Churn` se usa la predicción del
+  Random Forest. Así, el perfil coincide con el del modelo real en el 97,5 % de la base.
+- Para volver a entrenarlo: `python perfiles.py` (guarda `perfiles-kmeans.pkl`).
 
 ## ¿Qué tan confiable es?
 
@@ -39,9 +44,10 @@ La predicción tiene dos formas de uso:
 |---|---|
 | `app.py` | La interfaz: las dos ventanas, con la identidad de Telco. |
 | `modelo.py` | Entrena el modelo de fuga, revisa los datos y hace las predicciones. |
-| `perfiles.py` | Los 9 perfiles: centroides, fichas, jugadas y asignación de cada cliente. |
+| `perfiles.py` | Los 9 perfiles: modelo K-Means, fichas, jugadas y asignación de cada cliente. |
 | `.streamlit/config.toml` | Colores de la app (tema Telco). |
-| `modelo-cla.pkl` | El modelo ya entrenado. |
+| `modelo-cla.pkl` | El modelo de fuga ya entrenado. |
+| `perfiles-kmeans.pkl` | El modelo de perfiles (K-Means) ya entrenado. |
 | `metricas.json` | Medidas de la validación cruzada (clase *Yes*); se muestran en la app. |
 | `plantilla_clientes.csv` | Ejemplo de archivo para subir (6 clientes). |
 | `telco_churn_limpia_final_depurada.csv` | Datos de entrenamiento (9 variables). |

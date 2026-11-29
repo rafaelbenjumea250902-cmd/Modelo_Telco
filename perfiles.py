@@ -1,43 +1,65 @@
 """
 Perfilamiento de clientes (9 perfiles) para la app de Streamlit.
 
-Los perfiles vienen del documento «Apéndice ColabNotebook Clustering - Perfilamiento
-Base Clientes Telco» (K-Means, 9 clústeres, 800 iteraciones). Como no se tiene el
-modelo entrenado del Colab, cada cliente se asigna al CENTROIDE MÁS CERCANO de los
-publicados en ese documento, usando solo sus datos (no si se fue o no).
+Usa el modelo K-Means del notebook «13_Clustering_Clientes_Telco_RafaelB_MauricioR»
+(Rafael Benjumea y Mauricio Ruiz Giraldo), con la misma preparación:
+  - tenure y MonthlyCharges normalizadas con MinMaxScaler
+  - dummies con drop_first para SeniorCitizen, Partner, Dependents, PaperlessBilling y Churn
+  - dummies completas para OnlineSecurity, Contract y PaymentMethod
+  - KMeans(n_clusters=9, max_iter=800)
 
-Validado con la base: la antigüedad y la factura promedio de cada perfil asignado
-coinciden con las del documento (p. ej. Clúster 1: 54,2 meses y $80,1 en ambos).
+El notebook no fijó la semilla (random_state). Con random_state=1862 se reproduce su
+resultado: los 9 centroides coinciden con su tabla (2 de 153 valores difieren en 0,1) y
+la inercia es 11.764,65 frente a 11.764,70 del notebook. Los clústeres se numeran igual
+que en el notebook comparando con su tabla de centroides (CENTROIDES_NOTEBOOK).
+
+El modelo usa la variable Churn. Para un cliente nuevo no se sabe si se fue, así que se usa
+la predicción del modelo de fuga (coincide con el modelo real en el 97,5 % de la base).
+
+Para volver a entrenar y guardar perfiles-kmeans.pkl:
+    python perfiles.py
 """
+
+import pickle
+import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import linear_sum_assignment
+from sklearn.cluster import KMeans
+from sklearn.exceptions import InconsistentVersionWarning
+from sklearn.preprocessing import MinMaxScaler
 
-# Variables de los centroides (las que describe el documento)
+CARPETA = Path(__file__).resolve().parent
+RUTA_DATOS = CARPETA / "telco_churn_limpia_final_depurada.csv"
+RUTA_MODELO = CARPETA / "perfiles-kmeans.pkl"
+SEMILLA = 1862
+
+NUMERICAS = ["tenure", "MonthlyCharges"]
+BINARIAS = ["SeniorCitizen", "Partner", "Dependents", "PaperlessBilling", "Churn"]
+MULTIPLES = ["OnlineSecurity", "Contract", "PaymentMethod"]
 VARIABLES = [
-    "tenure", "MonthlyCharges",
-    "OnlineSecurity_No", "OnlineSecurity_Yes", "OnlineSecurity_No internet service",
-    "PaymentMethod_Bank transfer (automatic)", "PaymentMethod_Electronic check",
-    "PaymentMethod_Mailed check", "PaymentMethod_Credit card (automatic)",
-    "Contract_Month-to-month", "Contract_One year", "Contract_Two year",
-    "Partner_Yes", "Dependents_Yes", "SeniorCitizen_1", "PaperlessBilling_Yes",
+    "tenure", "MonthlyCharges", "SeniorCitizen_1", "Partner_Yes", "Dependents_Yes",
+    "PaperlessBilling_Yes", "Churn_Yes", "OnlineSecurity_No", "OnlineSecurity_No internet service",
+    "OnlineSecurity_Yes", "Contract_Month-to-month", "Contract_One year", "Contract_Two year",
+    "PaymentMethod_Bank transfer (automatic)", "PaymentMethod_Credit card (automatic)",
+    "PaymentMethod_Electronic check", "PaymentMethod_Mailed check",
 ]
-# Escala para que meses y dólares pesen como las demás variables (0 a 1)
-ESCALA = np.array([72, 100] + [1] * (len(VARIABLES) - 2), dtype=float)
 
-N = None  # dato que el documento no reporta para ese perfil
-CENTROIDES = {
-    0: [37.6, 79.9, 1, 0, 0, 1, 0, 0, 0, .6, N, N, .5, .3, .2, .7],
-    1: [54.2, 80.1, 0, 1, 0, .5, .3, .2, 0, 0, .5, .5, .7, .4, .1, N],
-    2: [17.6, 66.1, 1, 0, 0, 0, 0, .6, .4, .9, N, N, .3, N, .2, .7],
-    3: [48.5, 22.2, 0, 0, 1, N, N, N, N, 0, 0, 1, .7, .5, 0, .3],
-    4: [14.5, 76.3, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, .2, 0, .3, .8],
-    5: [56.9, 81.8, N, .7, N, 0, 0, 0, 1, 0, .5, .5, .7, .4, .1, N],
-    6: [17.0, 20.6, 0, 0, 1, N, N, .6, N, .6, .4, 0, N, N, 0, .3],
-    7: [25.5, 73.9, 0, 1, 0, N, .4, N, N, 1, 0, 0, .4, .3, .2, N],
-    8: [35.7, 81.8, 1, 0, 0, 0, 1, 0, 0, .6, N, N, .8, .5, .2, N],
-}
-_C = np.array([[np.nan if v is None else v for v in CENTROIDES[k]] for k in range(9)], float)
+# Centroides publicados en el notebook (celda 35, normalizados y redondeados a 1 decimal),
+# en el orden de VARIABLES. Sirven para numerar los clústeres igual que el notebook.
+CENTROIDES_NOTEBOOK = np.array([
+    [.5, .6, .2, .5, .3, .7, .3, 1, 0, 0, .6, .2, .2, 1, 0, 0, 0],
+    [.8, .6, .1, .7, .4, .5, .1, 0, 0, 1, 0, .5, .5, .5, 0, .3, .2],
+    [.2, .5, .2, .3, .2, .7, .4, 1, 0, 0, .9, .1, 0, 0, .4, 0, .6],
+    [.7, 0, 0, .7, .5, .3, 0, 0, 1, 0, 0, 0, 1, .3, .3, 0, .4],
+    [.2, .6, .3, .2, 0, .8, .7, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+    [.8, .6, .1, .7, .4, .6, .1, .3, 0, .7, 0, .5, .5, 0, 1, 0, 0],
+    [.2, 0, 0, .3, .3, .3, .1, 0, 1, 0, .6, .4, 0, .2, .1, .1, .6],
+    [.4, .6, .2, .4, .3, .6, .3, 0, 0, 1, 1, 0, 0, .2, .2, .4, .2],
+    [.5, .6, .2, .8, .5, .7, .2, 1, 0, 0, .6, .3, .1, 0, 0, 1, 0],
+])
 
 GRUPOS = {
     "ya": {"orden": 1, "titulo": "Atender ya", "rango": "Se va el 40 % o más",
@@ -107,28 +129,75 @@ FICHAS = {
 }
 
 
-def _variables(X):
-    """Convierte clientes (formato del modelo de fuga) en las variables de los centroides."""
-    limpio = X.copy()
-    for c in limpio.columns:
-        if limpio[c].dtype == object or str(limpio[c].dtype) == "category":
-            limpio[c] = limpio[c].astype(str).str.strip("'")
-    limpio["SeniorCitizen"] = limpio["SeniorCitizen"].astype(int).astype(str)
-    dummies = pd.get_dummies(limpio, dtype=float)
+def _limpiar(df):
+    """Quita las comillas de los valores y deja SeniorCitizen como texto 0/1."""
+    d = df.copy()
+    for c in d.columns:
+        if c not in NUMERICAS:
+            d[c] = d[c].astype(str).str.strip("'")
+    d["SeniorCitizen"] = d["SeniorCitizen"].astype(float).astype(int).astype(str)
+    for c in NUMERICAS:
+        d[c] = d[c].astype(float)
+    return d
+
+
+def _matriz(d, escalador):
+    """Misma transformación del notebook: normalizar y crear dummies."""
+    d = d.copy()
+    d[NUMERICAS] = escalador.transform(d[NUMERICAS])
+    d = pd.get_dummies(d, columns=BINARIAS + MULTIPLES, dtype=float)
     for v in VARIABLES:
-        if v not in dummies:
-            dummies[v] = 0.0
-    return dummies[VARIABLES].astype(float).values
+        if v not in d:
+            d[v] = 0.0
+    return d[VARIABLES].astype(float).values
 
 
-def asignar(X):
-    """Devuelve el número de perfil (0 a 8) de cada cliente: el centroide más cercano."""
-    V = _variables(X)
-    dist = np.zeros((len(V), len(_C)))
-    for j, c in enumerate(_C):
-        conocidas = ~np.isnan(c)
-        dist[:, j] = np.sqrt(np.mean(((V[:, conocidas] - c[conocidas]) / ESCALA[conocidas]) ** 2, axis=1))
-    return dist.argmin(axis=1)
+def entrenar():
+    """Entrena el K-Means como en el notebook y numera los clústeres igual que él."""
+    base = _limpiar(pd.read_csv(RUTA_DATOS))
+    escalador = MinMaxScaler().fit(base[NUMERICAS])
+    X = _matriz(base, escalador)
+    km = KMeans(n_clusters=9, max_iter=800, random_state=SEMILLA).fit(X)
+    redondeados = np.round(km.cluster_centers_, 1)
+    costo = np.abs(redondeados[:, None, :] - CENTROIDES_NOTEBOOK[None]).sum(-1)
+    filas, columnas = linear_sum_assignment(costo)
+    numeracion = np.empty(9, dtype=int)
+    numeracion[filas] = columnas
+    return {"escalador": escalador, "kmeans": km, "numeracion": numeracion,
+            "inercia": float(km.inertia_), "diferencia_tabla": float(costo[filas, columnas].sum())}
+
+
+def cargar():
+    """Abre perfiles-kmeans.pkl; si falta o es de otra versión de scikit-learn, reentrena."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", InconsistentVersionWarning)
+            with open(RUTA_MODELO, "rb") as f:
+                return pickle.load(f)
+    except Exception:
+        return entrenar()
+
+
+_MODELO = None
+
+
+def _modelo():
+    global _MODELO
+    if _MODELO is None:
+        _MODELO = cargar()
+    return _MODELO
+
+
+def asignar(X, churn):
+    """Perfil (0 a 8, numeración del notebook) de cada cliente.
+
+    X: clientes con las columnas del modelo de fuga.
+    churn: 'Yes'/'No' de cada cliente (real si se conoce; si no, la predicción del modelo de fuga).
+    """
+    mk = _modelo()
+    d = _limpiar(X.assign(Churn=list(churn)))
+    etiquetas = mk["kmeans"].predict(_matriz(d, mk["escalador"]))
+    return mk["numeracion"][etiquetas]
 
 
 def ficha(perfil):
@@ -136,3 +205,12 @@ def ficha(perfil):
     f = dict(FICHAS[int(perfil)])
     f.update(perfil=int(perfil), cluster=f"Clúster {int(perfil)}", grupo_info=GRUPOS[f["grupo"]])
     return f
+
+
+if __name__ == "__main__":
+    mk = entrenar()
+    with open(RUTA_MODELO, "wb") as f:
+        pickle.dump(mk, f)
+    print("Modelo de perfiles guardado en", RUTA_MODELO.name)
+    print("Inercia:", round(mk["inercia"], 2), "(notebook: 11764.70)",
+          "| diferencia con la tabla de centroides:", round(mk["diferencia_tabla"], 2))

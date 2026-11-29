@@ -42,7 +42,7 @@ def resumen_base():
     """Clientes de la base por perfil y fuga general (se calcula una sola vez)."""
     base = pd.read_csv(m.RUTA_DATOS, dtype=str)
     X, _ = m.preparar(base, modelo)
-    conteo = pd.Series(pf.asignar(X)).value_counts().to_dict()
+    conteo = pd.Series(pf.asignar(X, base.loc[X.index, m.OBJETIVO])).value_counts().to_dict()
     return len(base), float((base[m.OBJETIVO] == "Yes").mean()), conteo
 
 
@@ -322,7 +322,7 @@ def resultados_csv(archivo):
     izq, der = st.columns([1, 2.4], gap="large")
     if len(X):
         prediccion = m.predecir(modelo, X)
-        perfil = pf.asignar(X)
+        perfil = pf.asignar(X, prediccion)  # Churn desconocido: se usa la predicción
         fichas = [pf.ficha(p) for p in perfil]
         resultado = tabla.copy()
         nuevas = pd.DataFrame({
