@@ -200,7 +200,7 @@ def barra(activa):
                 st.page_link(PAGINA_PREDICCION, label="Predicción de fuga")
         with c4:
             html(f'<div style="text-align:right;font-size:13px;color:#9FB0D6">{miles(TOTAL)} clientes · '
-                 'Desarrollado por RETA.IA</div>')
+                 'Desarrollado por Rafael Benjumea y Mauricio Ruiz</div>')
         with c5:
             with st.container(key="modo"):
                 st.toggle(":material/dark_mode: Modo oscuro", value=oscuro(), key="_modo_oscuro",
